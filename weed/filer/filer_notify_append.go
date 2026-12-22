@@ -77,6 +77,9 @@ func (f *Filer) assignAndUpload(targetFile string, data []byte) (*operation.Assi
 		PairMap:           nil,
 		Jwt:               assignResult.Auth,
 	}
+	if f.VolumeBasicAuth != nil {
+		uploadOption.AuthHeader = f.VolumeBasicAuth()
+	}
 	uploadResult, err := operation.UploadData(data, uploadOption)
 	if err != nil {
 		return nil, nil, fmt.Errorf("upload data %s: %v", targetUrl, err)

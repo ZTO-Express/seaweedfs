@@ -52,6 +52,7 @@ func (fs *FilerServer) encrypt(ctx context.Context, w http.ResponseWriter, r *ht
 		MimeType:          pu.MimeType,
 		PairMap:           pu.PairMap,
 		Jwt:               auth,
+		AuthHeader:        fs.volumeBasicAuth(),
 	}
 	uploadResult, uploadError := operation.UploadData(uncompressedData, uploadOption)
 	if uploadError != nil {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"github.com/seaweedfs/seaweedfs/weed/pb/filer_pb"
 	"github.com/seaweedfs/seaweedfs/weed/util/log_buffer"
-	"github.com/seaweedfs/seaweedfs/weed/wdclient"
 	"google.golang.org/protobuf/proto"
 	"io"
 	"math"
@@ -103,7 +102,7 @@ func (o *OrderedLogVisitor) GetNext() (logEntry *filer_pb.LogEntry, err error) {
 	if nextErr != nil {
 		if nextErr == io.EOF {
 			// do nothing since the filer has no more log entries
-		}else {
+		} else {
 			return nil, fmt.Errorf("failed to get next log entry: %v", nextErr)
 		}
 	} else {
@@ -209,7 +208,7 @@ func (c *LogFileEntryCollector) collectMore(v *OrderedLogVisitor) (err error) {
 		filerId := getFilerId(hourMinuteEntry.Name())
 		iter, found := v.perFilerIteratorMap[filerId]
 		if !found {
-			iter = newLogFileQueueIterator(c.f.MasterClient, util.NewQueue[*LogFileEntry](), c.startTsNs, c.stopTsNs)
+			iter = newLogFileQueueIterator(c.f, util.NewQueue[*LogFileEntry](), c.startTsNs, c.stopTsNs)
 			v.perFilerIteratorMap[filerId] = iter
 			freshFilerIds[filerId] = hourMinuteEntry.Name()
 		}
@@ -230,7 +229,7 @@ func (c *LogFileEntryCollector) collectMore(v *OrderedLogVisitor) (err error) {
 		if nextErr != nil {
 			if nextErr == io.EOF {
 				// do nothing since the filer has no more log entries
-			}else {
+			} else {
 				return fmt.Errorf("failed to get next log entry for %v: %v", entryName, err)
 			}
 		} else {
@@ -248,18 +247,18 @@ func (c *LogFileEntryCollector) collectMore(v *OrderedLogVisitor) (err error) {
 
 type LogFileQueueIterator struct {
 	q                   *util.Queue[*LogFileEntry]
-	masterClient        *wdclient.MasterClient
+	filer               *Filer
 	startTsNs           int64
 	stopTsNs            int64
 	currentFileIterator *LogFileIterator
 }
 
-func newLogFileQueueIterator(masterClient *wdclient.MasterClient, q *util.Queue[*LogFileEntry], startTsNs, stopTsNs int64) *LogFileQueueIterator {
+func newLogFileQueueIterator(f *Filer, q *util.Queue[*LogFileEntry], startTsNs, stopTsNs int64) *LogFileQueueIterator {
 	return &LogFileQueueIterator{
-		q:            q,
-		masterClient: masterClient,
-		startTsNs:    startTsNs,
-		stopTsNs:     stopTsNs,
+		q:         q,
+		filer:     f,
+		startTsNs: startTsNs,
+		stopTsNs:  stopTsNs,
 	}
 }
 
@@ -294,7 +293,7 @@ func (iter *LogFileQueueIterator) getNext(v *OrderedLogVisitor) (logEntry *filer
 		if next != nil && next.TsNs <= iter.startTsNs {
 			continue
 		}
-		iter.currentFileIterator = newLogFileIterator(iter.masterClient, t.FileEntry, iter.startTsNs, iter.stopTsNs)
+		iter.currentFileIterator = newLogFileIterator(iter.filer, t.FileEntry, iter.startTsNs, iter.stopTsNs)
 	}
 }
 
@@ -307,9 +306,11 @@ type LogFileIterator struct {
 	stopTsNs  int64
 }
 
-func newLogFileIterator(masterClient *wdclient.MasterClient, fileEntry *Entry, startTsNs, stopTsNs int64) *LogFileIterator {
+func newLogFileIterator(f *Filer, fileEntry *Entry, startTsNs, stopTsNs int64) *LogFileIterator {
+	reader := NewChunkStreamReaderFromFiler(f.MasterClient, fileEntry.Chunks)
+	reader.auth = f.VolumeReadAuth
 	return &LogFileIterator{
-		r:         NewChunkStreamReaderFromFiler(masterClient, fileEntry.Chunks),
+		r:         reader,
 		sizeBuf:   make([]byte, 4),
 		startTsNs: startTsNs,
 		stopTsNs:  stopTsNs,

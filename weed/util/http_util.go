@@ -58,11 +58,22 @@ func Get(url string) ([]byte, bool, error) {
 }
 
 func GetAuthenticated(url, jwt string) ([]byte, bool, error) {
+	return getWithAuthHeader(url, bearerHeader(jwt))
+}
+
+func bearerHeader(jwt string) string {
+	if jwt == "" {
+		return ""
+	}
+	return "BEARER " + jwt
+}
+
+func getWithAuthHeader(url, authHeader string) ([]byte, bool, error) {
 	request, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return nil, true, err
 	}
-	maybeAddAuth(request, jwt, "")
+	maybeAddAuth(request, "", authHeader)
 	request.Header.Add("Accept-Encoding", "gzip")
 
 	response, err := client.Do(request)
@@ -202,7 +213,7 @@ func DownloadFile(fileUrl string, jwt string, username, password string) (filena
 		return "", nil, nil, err
 	}
 
-	maybeAddAuth(req, jwt, genBasicAuth(username, password))
+	maybeAddAuth(req, jwt, BasicAuthHeader(username, password))
 
 	response, err := client.Do(req)
 	if err != nil {
@@ -309,15 +320,19 @@ func ReadUrlAsStream(fileUrl string, cipherKey []byte, isContentGzipped bool, is
 }
 
 func ReadUrlAsStreamAuthenticated(fileUrl, jwt string, cipherKey []byte, isContentGzipped bool, isFullChunk bool, offset int64, size int, fn func(data []byte)) (retryable bool, err error) {
+	return ReadUrlAsStreamWithAuthHeader(fileUrl, bearerHeader(jwt), cipherKey, isContentGzipped, isFullChunk, offset, size, fn)
+}
+
+func ReadUrlAsStreamWithAuthHeader(fileUrl, authHeader string, cipherKey []byte, isContentGzipped bool, isFullChunk bool, offset int64, size int, fn func(data []byte)) (retryable bool, err error) {
 	if cipherKey != nil {
-		return readEncryptedUrl(fileUrl, jwt, cipherKey, isContentGzipped, isFullChunk, offset, size, fn)
+		return readEncryptedUrl(fileUrl, authHeader, cipherKey, isContentGzipped, isFullChunk, offset, size, fn)
 	}
 
 	req, err := http.NewRequest(http.MethodGet, fileUrl, nil)
-	maybeAddAuth(req, jwt, "")
 	if err != nil {
 		return false, err
 	}
+	maybeAddAuth(req, "", authHeader)
 
 	if isFullChunk {
 		req.Header.Add("Accept-Encoding", "gzip")
@@ -366,8 +381,8 @@ func ReadUrlAsStreamAuthenticated(fileUrl, jwt string, cipherKey []byte, isConte
 
 }
 
-func readEncryptedUrl(fileUrl, jwt string, cipherKey []byte, isContentCompressed bool, isFullChunk bool, offset int64, size int, fn func(data []byte)) (bool, error) {
-	encryptedData, retryable, err := GetAuthenticated(fileUrl, jwt)
+func readEncryptedUrl(fileUrl, authHeader string, cipherKey []byte, isContentCompressed bool, isFullChunk bool, offset int64, size int, fn func(data []byte)) (bool, error) {
+	encryptedData, retryable, err := getWithAuthHeader(fileUrl, authHeader)
 	if err != nil {
 		return retryable, fmt.Errorf("fetch %s: %v", fileUrl, err)
 	}
@@ -499,7 +514,7 @@ func RetriedFetchChunkData(buffer []byte, urlStrings []string, cipherKey []byte,
 
 }
 
-func genBasicAuth(username, password string) string {
+func BasicAuthHeader(username, password string) string {
 	if username != "" {
 		auth := username + ":" + password
 		return "Basic " + base64.StdEncoding.EncodeToString([]byte(auth))

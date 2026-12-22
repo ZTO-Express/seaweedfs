@@ -157,6 +157,7 @@ func (fs *FilerServer) doUpload(urlLocation string, limitedReader io.Reader, fil
 		MimeType:          contentType,
 		PairMap:           pairMap,
 		Jwt:               auth,
+		AuthHeader:        fs.volumeBasicAuth(),
 	}
 	uploadResult, err, data := operation.Upload(limitedReader, uploadOption)
 	if uploadResult != nil && uploadResult.RetryCount > 0 {

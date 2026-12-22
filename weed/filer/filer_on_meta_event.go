@@ -51,7 +51,10 @@ func (f *Filer) maybeReloadFilerConfiguration(event *filer_pb.SubscribeMetadataR
 
 func (f *Filer) readEntry(chunks []*filer_pb.FileChunk, size uint64) ([]byte, error) {
 	var buf bytes.Buffer
-	err := StreamContent(f.MasterClient, &buf, chunks, 0, int64(size))
+	stream, err := PrepareStreamContentWithAuth(f.MasterClient, f.VolumeReadAuth, chunks, 0, int64(size), 0)
+	if err == nil {
+		err = stream(&buf)
+	}
 	if err != nil {
 		return nil, err
 	}

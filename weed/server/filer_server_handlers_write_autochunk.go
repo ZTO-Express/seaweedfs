@@ -307,6 +307,7 @@ func (fs *FilerServer) saveAsChunk(so *operation.StorageOption) filer.SaveDataAs
 				MimeType:          "",
 				PairMap:           nil,
 				Jwt:               auth,
+				AuthHeader:        fs.volumeBasicAuth(),
 			}
 			var uploadErr error
 			uploadResult, uploadErr, _ = operation.Upload(reader, uploadOption)

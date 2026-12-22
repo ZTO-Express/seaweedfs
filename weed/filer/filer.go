@@ -46,6 +46,8 @@ type Filer struct {
 	LocalMetaLogBuffer  *log_buffer.LogBuffer
 	metaLogCollection   string
 	metaLogReplication  string
+	VolumeReadAuth      VolumeReadAuth
+	VolumeBasicAuth     func() string
 	MetaAggregator      *MetaAggregator
 	Signature           int32
 	FilerConf           *FilerConf

@@ -101,7 +101,7 @@ func (f *Filer) DirectDeleteChunks(chunks []*filer_pb.FileChunk) {
 			fileIdsToDelete = append(fileIdsToDelete, chunk.GetFileIdString())
 			continue
 		}
-		dataChunks, manifestResolveErr := ResolveOneChunkManifest(f.MasterClient.LookupFileId, chunk)
+		dataChunks, manifestResolveErr := resolveOneChunkManifestWithAuth(f.VolumeReadAuth, f.MasterClient.LookupFileId, chunk)
 		if manifestResolveErr != nil {
 			glog.V(0).Infof("failed to resolve manifest %s: %v", chunk.FileId, manifestResolveErr)
 		}
@@ -132,7 +132,7 @@ func (f *Filer) doDeleteChunks(chunks []*filer_pb.FileChunk) {
 			f.fileIdDeletionQueue.EnQueue(chunk.GetFileIdString())
 			continue
 		}
-		dataChunks, manifestResolveErr := ResolveOneChunkManifest(f.MasterClient.LookupFileId, chunk)
+		dataChunks, manifestResolveErr := resolveOneChunkManifestWithAuth(f.VolumeReadAuth, f.MasterClient.LookupFileId, chunk)
 		if manifestResolveErr != nil {
 			glog.V(0).Infof("failed to resolve manifest %s: %v", chunk.FileId, manifestResolveErr)
 		}
@@ -158,7 +158,7 @@ func (f *Filer) deleteChunksIfNotNew(oldEntry, newEntry *Entry) {
 		newChunks = newEntry.GetChunks()
 	}
 
-	toDelete, err := MinusChunks(f.MasterClient.GetLookupFileIdFunction(), oldChunks, newChunks)
+	toDelete, err := MinusChunksWithAuth(f.VolumeReadAuth, f.MasterClient.GetLookupFileIdFunction(), oldChunks, newChunks)
 	if err != nil {
 		glog.Errorf("Failed to resolve old entry chunks when delete old entry chunks. new: %s, old: %s", newChunks, oldChunks)
 		return

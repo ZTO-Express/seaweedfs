@@ -80,8 +80,31 @@ func noJwtFunc(string) string {
 }
 
 func PrepareStreamContentWithThrottler(masterClient wdclient.HasLookupFileIdFunction, jwtFunc VolumeServerJwtFunction, chunks []*filer_pb.FileChunk, offset int64, size int64, downloadMaxBytesPs int64) (DoStreamContent, error) {
+	return PrepareStreamContentWithAuth(masterClient, func(fid string) string {
+		if jwt := jwtFunc(fid); jwt != "" {
+			return "BEARER " + jwt
+		}
+		return ""
+	}, chunks, offset, size, downloadMaxBytesPs)
+}
+
+// VolumeReadAuth returns the complete Authorization header for one file ID.
+type VolumeReadAuth func(fileId string) string
+
+func (auth VolumeReadAuth) header(fileId string) string {
+	if auth == nil {
+		return ""
+	}
+	return auth(fileId)
+}
+
+func PrepareStreamContentWithAuth(masterClient wdclient.HasLookupFileIdFunction, auth VolumeReadAuth, chunks []*filer_pb.FileChunk, offset, size, downloadMaxBytesPs int64) (DoStreamContent, error) {
 	glog.V(4).Infof("prepare to stream content for chunks: %d", len(chunks))
-	chunkViews := ViewFromChunks(masterClient.GetLookupFileIdFunction(), chunks, offset, size)
+	data, _, err := ResolveChunkManifestWithAuth(auth, masterClient.GetLookupFileIdFunction(), chunks, offset, offset+size)
+	if err != nil {
+		return nil, err
+	}
+	chunkViews := ViewFromVisibleIntervals(readResolvedChunks(data, 0, math.MaxInt64), offset, size)
 
 	fileId2Url := make(map[string][]string)
 
@@ -125,8 +148,8 @@ func PrepareStreamContentWithThrottler(masterClient wdclient.HasLookupFileIdFunc
 			}
 			urlStrings := fileId2Url[chunkView.FileId]
 			start := time.Now()
-			jwt := jwtFunc(chunkView.FileId)
-			err := retriedStreamFetchChunkData(writer, urlStrings, jwt, chunkView.CipherKey, chunkView.IsGzipped, chunkView.IsFullChunk(), chunkView.OffsetInChunk, int(chunkView.ViewSize))
+			authHeader := auth.header(chunkView.FileId)
+			err := retriedStreamFetchChunkData(writer, urlStrings, authHeader, chunkView.CipherKey, chunkView.IsGzipped, chunkView.IsFullChunk(), chunkView.OffsetInChunk, int(chunkView.ViewSize))
 			offset += int64(chunkView.ViewSize)
 			remaining -= int64(chunkView.ViewSize)
 			stats.FilerRequestHistogram.WithLabelValues("chunkDownload").Observe(time.Since(start).Seconds())
@@ -205,6 +228,7 @@ func ReadAll(buffer []byte, masterClient *wdclient.MasterClient, chunks []*filer
 
 // ----------------  ChunkStreamReader ----------------------------------
 type ChunkStreamReader struct {
+	auth         VolumeReadAuth
 	head         *Interval[*ChunkView]
 	chunkView    *Interval[*ChunkView]
 	totalSize    int64
@@ -350,7 +374,7 @@ func (c *ChunkStreamReader) fetchChunkToBuffer(chunkView *ChunkView) error {
 	var buffer bytes.Buffer
 	var shouldRetry bool
 	for _, urlString := range urlStrings {
-		shouldRetry, err = util.ReadUrlAsStream(urlString+"?readDeleted=true", chunkView.CipherKey, chunkView.IsGzipped, chunkView.IsFullChunk(), chunkView.OffsetInChunk, int(chunkView.ViewSize), func(data []byte) {
+		shouldRetry, err = util.ReadUrlAsStreamWithAuthHeader(urlString+"?readDeleted=true", c.auth.header(chunkView.FileId), chunkView.CipherKey, chunkView.IsGzipped, chunkView.IsFullChunk(), chunkView.OffsetInChunk, int(chunkView.ViewSize), func(data []byte) {
 			buffer.Write(data)
 		})
 		if !shouldRetry {

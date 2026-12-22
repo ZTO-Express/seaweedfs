@@ -16,16 +16,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/seaweedfs/seaweedfs/weed/s3api/s3_constants"
-	"github.com/seaweedfs/seaweedfs/weed/security"
-	"github.com/seaweedfs/seaweedfs/weed/util/mem"
-
 	"github.com/seaweedfs/seaweedfs/weed/filer"
 	"github.com/seaweedfs/seaweedfs/weed/glog"
 	"github.com/seaweedfs/seaweedfs/weed/images"
 	"github.com/seaweedfs/seaweedfs/weed/pb/filer_pb"
+	"github.com/seaweedfs/seaweedfs/weed/s3api/s3_constants"
 	"github.com/seaweedfs/seaweedfs/weed/stats"
 	"github.com/seaweedfs/seaweedfs/weed/util"
+	"github.com/seaweedfs/seaweedfs/weed/util/mem"
 )
 
 // Validates the preconditions. Returns true if GET/HEAD operation should not proceed.
@@ -144,7 +142,7 @@ func (fs *FilerServer) GetOrHeadHandler(w http.ResponseWriter, r *http.Request) 
 
 	if query.Get("metadata") == "true" {
 		if query.Get("resolveManifest") == "true" {
-			if entry.Chunks, _, err = filer.ResolveChunkManifest(
+			if entry.Chunks, _, err = filer.ResolveChunkManifestWithAuth(fs.volumeReadAuth,
 				fs.filer.MasterClient.GetLookupFileIdFunction(),
 				entry.GetChunks(), 0, math.MaxInt64); err != nil {
 				err = fmt.Errorf("failed to resolve chunk manifest, err: %s", err.Error())
@@ -240,7 +238,10 @@ func (fs *FilerServer) GetOrHeadHandler(w http.ResponseWriter, r *http.Request) 
 		if shouldResize {
 			data := mem.Allocate(int(totalSize))
 			defer mem.Free(data)
-			err := filer.ReadAll(data, fs.filer.MasterClient, entry.GetChunks())
+			stream, err := filer.PrepareStreamContentWithAuth(fs.filer.MasterClient, fs.volumeReadAuth, entry.GetChunks(), 0, int64(totalSize), 0)
+			if err == nil {
+				err = stream(bytes.NewBuffer(data[:0]))
+			}
 			if err != nil {
 				glog.Errorf("failed to read %s: %v", path, err)
 				w.WriteHeader(http.StatusInternalServerError)
@@ -278,7 +279,7 @@ func (fs *FilerServer) GetOrHeadHandler(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 
-		streamFn, err := filer.PrepareStreamContentWithThrottler(fs.filer.MasterClient, fs.maybeGetVolumeReadJwtAuthorizationToken, chunks, offset, size, fs.option.DownloadMaxBytesPs)
+		streamFn, err := filer.PrepareStreamContentWithAuth(fs.filer.MasterClient, fs.volumeReadAuth, chunks, offset, size, fs.option.DownloadMaxBytesPs)
 		if err != nil {
 			stats.FilerHandlerCounter.WithLabelValues(stats.ErrorReadStream).Inc()
 			glog.Errorf("failed to prepare stream content %s: %v", r.URL, err)
@@ -295,6 +296,17 @@ func (fs *FilerServer) GetOrHeadHandler(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-func (fs *FilerServer) maybeGetVolumeReadJwtAuthorizationToken(fileId string) string {
-	return string(security.GenJwtForVolumeServer(fs.volumeGuard.ReadSigningKey, fs.volumeGuard.ReadExpiresAfterSec, fileId))
+// Only use server-side credentials for requests to assigned volumes.
+func (fs *FilerServer) volumeBasicAuth() string {
+	if fs.option.Username == "" || fs.option.Password == "" {
+		return ""
+	}
+	return util.BasicAuthHeader(fs.option.Username, fs.option.Password)
+}
+
+func (fs *FilerServer) volumeReadAuth(fileId string) string {
+	if jwt := fs.maybeGetVolumeJwtAuthorizationToken(fileId, false); jwt != "" {
+		return "BEARER " + jwt
+	}
+	return fs.volumeBasicAuth()
 }
