@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"github.com/go-sql-driver/mysql"
+	"regexp"
 	"strings"
 	"time"
 
@@ -30,7 +31,14 @@ func (store *MysqlStore) GetName() string {
 	return "mysql"
 }
 
+var validTableName = regexp.MustCompile(`^[a-zA-Z0-9_]{1,64}$`)
+
 func (store *MysqlStore) Initialize(configuration util.Configuration, prefix string) (err error) {
+	table := configuration.GetString(prefix + "table_name")
+	if table != "" && !validTableName.MatchString(table) {
+		return fmt.Errorf("%stable_name must contain only ASCII letters, digits or underscores (max 64 characters)", prefix)
+	}
+	store.TableName = table
 	return store.initialize(
 		configuration.GetString(prefix+"dsn"),
 		configuration.GetString(prefix+"upsertQuery"),

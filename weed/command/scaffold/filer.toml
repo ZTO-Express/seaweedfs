@@ -42,6 +42,10 @@ enabled = false
 dbFile = "./filer.db"                # sqlite db file
 
 [mysql]  # or memsql, tidb
+# Pre-create this table using the schema below. All metadata and KV share it.
+# Omitted or empty = filemeta. Use a separate table per independent cluster.
+# Only ASCII letters, digits and underscores, up to 64 characters.
+table_name = "filemeta"  # For WD01, set this to "wd01_filemeta"
 # CREATE TABLE IF NOT EXISTS `filemeta` (
 #   `dirhash`   BIGINT NOT NULL       COMMENT 'first 64 bits of MD5 hash value of directory field',
 #   `name`      VARCHAR(766) NOT NULL COMMENT 'directory or file name',

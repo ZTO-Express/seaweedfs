@@ -29,6 +29,7 @@ type AbstractSqlStore struct {
 	SqlGenerator
 	DB                 *sql.DB
 	SupportBucketTable bool
+	TableName          string // Optional override for single-table stores.
 	dbs                map[string]bool
 	dbsLock            sync.Mutex
 }
@@ -107,6 +108,9 @@ func (store *AbstractSqlStore) getTxOrDB(ctx context.Context, fullpath util.Full
 	}
 
 	if !store.SupportBucketTable {
+		if store.TableName != "" {
+			bucket = store.TableName
+		}
 		return
 	}
 
@@ -266,7 +270,7 @@ func (store *AbstractSqlStore) DeleteFolderChildren(ctx context.Context, fullpat
 		return fmt.Errorf("findDB %s : %v", fullpath, err)
 	}
 
-	if isValidBucket(bucket) && shortPath == "/" {
+	if store.SupportBucketTable && isValidBucket(bucket) && shortPath == "/" {
 		if err = store.deleteTable(ctx, bucket); err == nil {
 			store.dbsLock.Lock()
 			delete(store.dbs, bucket)
